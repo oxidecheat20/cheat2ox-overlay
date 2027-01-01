@@ -11,7 +11,6 @@ import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -77,6 +76,21 @@ class OverlayService : Service() {
 
     inner class JsBridge {
         @JavascriptInterface fun stopOverlay() { stopSelf() }
+
+        private fun setFlag(name: String, on: Boolean) {
+            try {
+                val dir = getExternalFilesDir(null)
+                File(dir, "$name.flag").writeText(if (on) "1" else "0")
+            } catch (_: Exception) {}
+        }
+
+        @JavascriptInterface fun setEspEnabled(v: Boolean) = setFlag("esp_on", v)
+        @JavascriptInterface fun setAimEnabled(v: Boolean) = setFlag("aim_on", v)
+        @JavascriptInterface fun setNoRecoil(v: Boolean) = setFlag("norecoil_on", v)
+        @JavascriptInterface fun setFly(v: Boolean) = setFlag("fly_on", v)
+        @JavascriptInterface fun setSpeedHack(v: Boolean) = setFlag("speed_on", v)
+        @JavascriptInterface fun setSpider(v: Boolean) = setFlag("spider_on", v)
+        @JavascriptInterface fun setItemEsp(v: Boolean) = setFlag("items_on", v)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -165,23 +179,29 @@ class EspOverlayService : Service() {
         thread {
             while (running) {
                 try {
-                    val f = File("/sdcard/cheat2ox_esp.txt")
-                    if (f.exists()) {
-                        val boxes = ArrayList<RectF>()
-                        BufferedReader(FileReader(f)).use { br ->
-                            var line: String?
-                            while (br.readLine().also { line = it } != null) {
-                                val p = line!!.split(",")
-                                if (p.size == 4) {
-                                    val x = p[0].toFloatOrNull() ?: continue
-                                    val y = p[1].toFloatOrNull() ?: continue
-                                    val w = p[2].toFloatOrNull() ?: continue
-                                    val h = p[3].toFloatOrNull() ?: continue
-                                    boxes.add(RectF(x, y, x + w, y + h))
+                    val flag = File(getExternalFilesDir(null), "esp_on.flag")
+                    val on = flag.exists() && flag.readText().trim() == "1"
+                    if (on) {
+                        val f = File(getExternalFilesDir(null), "esp.txt")
+                        if (f.exists()) {
+                            val boxes = ArrayList<RectF>()
+                            BufferedReader(FileReader(f)).use { br ->
+                                var line: String?
+                                while (br.readLine().also { line = it } != null) {
+                                    val p = line!!.split(",")
+                                    if (p.size == 4) {
+                                        val x = p[0].toFloatOrNull() ?: continue
+                                        val y = p[1].toFloatOrNull() ?: continue
+                                        val w = p[2].toFloatOrNull() ?: continue
+                                        val h = p[3].toFloatOrNull() ?: continue
+                                        boxes.add(RectF(x, y, x + w, y + h))
+                                    }
                                 }
                             }
+                            view.setBoxes(boxes)
                         }
-                        view.setBoxes(boxes)
+                    } else {
+                        view.setBoxes(emptyList())
                     }
                     Thread.sleep(50)
                 } catch (_: Exception) {}
