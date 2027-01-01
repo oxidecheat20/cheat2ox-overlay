@@ -87,8 +87,7 @@ class OverlayService : Service() {
         val height = (dm.heightPixels * 0.78).toInt()
 
         params = WindowManager.LayoutParams(
-            width,
-            height,
+            width, height,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else
@@ -105,8 +104,6 @@ class OverlayService : Service() {
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
             setBackgroundColor(0)
             webViewClient = WebViewClient()
             addJavascriptInterface(JsBridge(), "Android")
@@ -114,7 +111,7 @@ class OverlayService : Service() {
 
             setOnTouchListener { _, event ->
                 val density = resources.displayMetrics.density
-                val topBarHeight = 44 * density
+                val topBarHeight = 40 * density
 
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
