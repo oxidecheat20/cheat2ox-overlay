@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -33,8 +34,13 @@ class MainActivity : AppCompatActivity() {
                 if (!canDrawOverlays()) requestOverlayPermission() else startOverlay()
             }
         }
+        val stopBtn = Button(this).apply {
+            text = "Stop floating menu"
+            setOnClickListener { stopOverlay() }
+        }
         layout.addView(title)
         layout.addView(btn)
+        layout.addView(stopBtn)
         setContentView(layout)
     }
 
@@ -48,7 +54,10 @@ class MainActivity : AppCompatActivity() {
     private fun startOverlay() {
         val i = Intent(this, OverlayService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
-        finish()
+    }
+
+    private fun stopOverlay() {
+        stopService(Intent(this, OverlayService::class.java))
     }
 }
 
@@ -67,21 +76,26 @@ class OverlayService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 60
+            x = 40
             y = 160
-            width = 1100
-            height = 800
         }
 
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            webViewClient = WebViewClient()
             setBackgroundColor(0)
+            webViewClient = WebViewClient()
+            addJavascriptInterface(object {
+                @JavascriptInterface
+                fun stopOverlay() {
+                    stopSelf()
+                }
+            }, "Android")
             loadUrl("file:///android_asset/index.html")
         }
 
