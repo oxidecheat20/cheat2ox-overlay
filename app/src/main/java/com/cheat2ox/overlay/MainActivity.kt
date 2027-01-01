@@ -1,0 +1,109 @@
+package com.cheat2ox.overlay
+
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.WindowManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+
+class MainActivity : AppCompatActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 48, 48, 48)
+            gravity = Gravity.CENTER
+        }
+        val title = TextView(this).apply { text = "Cheat2Ox Overlay"; textSize = 22f }
+        val btn = Button(this).apply {
+            text = if (canDrawOverlays()) "Start floating menu" else "Grant overlay permission"
+            setOnClickListener {
+                if (!canDrawOverlays()) requestOverlayPermission() else startOverlay()
+            }
+        }
+        layout.addView(title)
+        layout.addView(btn)
+        setContentView(layout)
+    }
+
+    private fun canDrawOverlays(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(this) else true
+
+    private fun requestOverlayPermission() {
+        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+    }
+
+    private fun startOverlay() {
+        val i = Intent(this, OverlayService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+        finish()
+    }
+}
+
+class OverlayService : Service() {
+    private lateinit var wm: WindowManager
+    private lateinit var webView: WebView
+
+    override fun onCreate() {
+        super.onCreate()
+        startForeground(1, buildNotification())
+        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 60
+            y = 160
+            width = 1100
+            height = 800
+        }
+
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            webViewClient = WebViewClient()
+            setBackgroundColor(0)
+            loadUrl("file:///android_asset/index.html")
+        }
+
+        wm.addView(webView, params)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (::webView.isInitialized) wm.removeView(webView)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun buildNotification(): Notification {
+        val chId = "overlay"
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(NotificationChannel(chId, "Overlay", NotificationManager.IMPORTANCE_LOW))
+        }
+        return Notification.Builder(this, chId)
+            .setContentTitle("Cheat2Ox running")
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .build()
+    }
+}
