@@ -4,7 +4,7 @@ import android.annotation.SuppressLint
 import android.app.*
 import android.content.Context
 import android.content.Intent
-import android.graphics.PixelFormat
+import android.graphics.*
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -20,6 +21,10 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import java.io.BufferedReader
+import java.io.File
+import java.io.FileReader
+import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,15 +36,16 @@ class MainActivity : AppCompatActivity() {
         }
         val title = TextView(this).apply { text = "Cheat2Ox Overlay"; textSize = 22f }
         val btn = Button(this).apply {
-            text = if (canDrawOverlays()) "Start floating menu" else "Grant overlay permission"
+            text = if (canDrawOverlays()) "Start menu + ESP" else "Grant overlay permission"
             setOnClickListener {
-                if (!canDrawOverlays()) requestOverlayPermission() else startOverlay()
+                if (!canDrawOverlays()) requestOverlayPermission() else startAll()
             }
         }
         val stopBtn = Button(this).apply {
-            text = "Stop floating menu"
+            text = "Stop all"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, OverlayService::class.java))
+                stopService(Intent(this@MainActivity, EspOverlayService::class.java))
             }
         }
         layout.addView(title)
@@ -55,9 +61,12 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
     }
 
-    private fun startOverlay() {
-        val i = Intent(this, OverlayService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+    private fun startAll() {
+        val i1 = Intent(this, OverlayService::class.java)
+        val i2 = Intent(this, EspOverlayService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(i1); startForegroundService(i2)
+        } else { startService(i1); startService(i2) }
     }
 }
 
@@ -65,12 +74,6 @@ class OverlayService : Service() {
     private lateinit var wm: WindowManager
     private lateinit var webView: WebView
     private lateinit var params: WindowManager.LayoutParams
-
-    private var initialX = 0
-    private var initialY = 0
-    private var initialTouchX = 0f
-    private var initialTouchY = 0f
-    private var isDragging = false
 
     inner class JsBridge {
         @JavascriptInterface fun stopOverlay() { stopSelf() }
@@ -90,8 +93,7 @@ class OverlayService : Service() {
             width, height,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                WindowManager.LayoutParams.TYPE_PHONE,
+            else WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
@@ -108,40 +110,6 @@ class OverlayService : Service() {
             webViewClient = WebViewClient()
             addJavascriptInterface(JsBridge(), "Android")
             loadUrl("file:///android_asset/index.html")
-
-            setOnTouchListener { _, event ->
-                val density = resources.displayMetrics.density
-                val topBarHeight = 40 * density
-
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        if (event.y <= topBarHeight) {
-                            initialX = params.x
-                            initialY = params.y
-                            initialTouchX = event.rawX
-                            initialTouchY = event.rawY
-                            isDragging = true
-                            true
-                        } else {
-                            isDragging = false
-                            false
-                        }
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (isDragging) {
-                            params.x = (initialX + (event.rawX - initialTouchX).toInt()).coerceAtLeast(0)
-                            params.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceAtLeast(0)
-                            wm.updateViewLayout(webView, params)
-                            true
-                        } else false
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        isDragging = false
-                        false
-                    }
-                    else -> false
-                }
-            }
         }
 
         wm.addView(webView, params)
@@ -164,5 +132,101 @@ class OverlayService : Service() {
             .setContentTitle("Cheat2Ox running")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .build()
+    }
+}
+
+class EspOverlayService : Service() {
+    private lateinit var wm: WindowManager
+    private lateinit var view: EspView
+    private lateinit var params: WindowManager.LayoutParams
+    private var running = true
+
+    override fun onCreate() {
+        super.onCreate()
+        startForeground(2, buildNotification())
+        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val dm = resources.displayMetrics
+        view = EspView(this)
+        params = WindowManager.LayoutParams(
+            dm.widthPixels, dm.heightPixels,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0; y = 0
+        }
+        wm.addView(view, params)
+
+        thread {
+            while (running) {
+                try {
+                    val f = File("/sdcard/cheat2ox_esp.txt")
+                    if (f.exists()) {
+                        val boxes = ArrayList<RectF>()
+                        BufferedReader(FileReader(f)).use { br ->
+                            var line: String?
+                            while (br.readLine().also { line = it } != null) {
+                                val p = line!!.split(",")
+                                if (p.size == 4) {
+                                    val x = p[0].toFloatOrNull() ?: continue
+                                    val y = p[1].toFloatOrNull() ?: continue
+                                    val w = p[2].toFloatOrNull() ?: continue
+                                    val h = p[3].toFloatOrNull() ?: continue
+                                    boxes.add(RectF(x, y, x + w, y + h))
+                                }
+                            }
+                        }
+                        view.setBoxes(boxes)
+                    }
+                    Thread.sleep(50)
+                } catch (_: Exception) {}
+            }
+        }.start()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        running = false
+        if (::view.isInitialized) wm.removeView(view)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun buildNotification(): Notification {
+        val chId = "esp"
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(NotificationChannel(chId, "ESP", NotificationManager.IMPORTANCE_LOW))
+        }
+        return Notification.Builder(this, chId)
+            .setContentTitle("Cheat2Ox ESP running")
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .build()
+    }
+}
+
+class EspView(context: Context) : View(context) {
+    private val boxes = ArrayList<RectF>()
+    private val paint = Paint().apply {
+        color = 0xFFE05D9E.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+        isAntiAlias = true
+    }
+
+    fun setBoxes(newBoxes: List<RectF>) {
+        boxes.clear()
+        boxes.addAll(newBoxes)
+        postInvalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        for (r in boxes) canvas.drawRect(r, paint)
     }
 }
