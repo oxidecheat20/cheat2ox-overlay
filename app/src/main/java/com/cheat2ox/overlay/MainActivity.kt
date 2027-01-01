@@ -1,5 +1,6 @@
 package com.cheat2ox.overlay
 
+import android.annotation.SuppressLint
 import android.app.*
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -62,41 +64,87 @@ class MainActivity : AppCompatActivity() {
 class OverlayService : Service() {
     private lateinit var wm: WindowManager
     private lateinit var webView: WebView
+    private lateinit var params: WindowManager.LayoutParams
+
+    private var initialX = 0
+    private var initialY = 0
+    private var initialTouchX = 0f
+    private var initialTouchY = 0f
+    private var isDragging = false
 
     inner class JsBridge {
-        @JavascriptInterface
-        fun stopOverlay() {
-            stopSelf()
-        }
+        @JavascriptInterface fun stopOverlay() { stopSelf() }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     override fun onCreate() {
         super.onCreate()
         startForeground(1, buildNotification())
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val dm = resources.displayMetrics
 
-        val params = WindowManager.LayoutParams(
-            600,
-            700,
+        val width = (dm.widthPixels * 0.92).toInt()
+        val height = (dm.heightPixels * 0.78).toInt()
+
+        params = WindowManager.LayoutParams(
+            width,
+            height,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else
                 WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 40
-            y = 160
+            x = (dm.widthPixels * 0.04).toInt()
+            y = (dm.heightPixels * 0.11).toInt()
         }
 
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
             setBackgroundColor(0)
             webViewClient = WebViewClient()
             addJavascriptInterface(JsBridge(), "Android")
             loadUrl("file:///android_asset/index.html")
+
+            setOnTouchListener { _, event ->
+                val density = resources.displayMetrics.density
+                val topBarHeight = 44 * density
+
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        if (event.y <= topBarHeight) {
+                            initialX = params.x
+                            initialY = params.y
+                            initialTouchX = event.rawX
+                            initialTouchY = event.rawY
+                            isDragging = true
+                            true
+                        } else {
+                            isDragging = false
+                            false
+                        }
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (isDragging) {
+                            params.x = (initialX + (event.rawX - initialTouchX).toInt()).coerceAtLeast(0)
+                            params.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceAtLeast(0)
+                            wm.updateViewLayout(webView, params)
+                            true
+                        } else false
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        isDragging = false
+                        false
+                    }
+                    else -> false
+                }
+            }
         }
 
         wm.addView(webView, params)
