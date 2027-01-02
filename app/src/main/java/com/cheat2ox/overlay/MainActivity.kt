@@ -100,8 +100,8 @@ class OverlayService : Service() {
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val dm = resources.displayMetrics
 
-        val width = (dm.widthPixels * 0.92).toInt()
-        val height = (dm.heightPixels * 0.78).toInt()
+        val width = (dm.widthPixels * 0.55).toInt()
+        val height = (dm.heightPixels * 0.55).toInt()
 
         params = WindowManager.LayoutParams(
             width, height,
@@ -109,12 +109,13 @@ class OverlayService : Service() {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (dm.widthPixels * 0.04).toInt()
-            y = (dm.heightPixels * 0.11).toInt()
+            x = (dm.widthPixels * 0.05).toInt()
+            y = (dm.heightPixels * 0.1).toInt()
         }
 
         webView = WebView(this).apply {
@@ -168,6 +169,7 @@ class EspOverlayService : Service() {
             else WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -237,6 +239,11 @@ class EspView(context: Context) : View(context) {
         style = Paint.Style.STROKE
         strokeWidth = 3f
         isAntiAlias = true
+    }
+
+    init {
+        isClickable = false
+        isFocusable = false
     }
 
     fun setBoxes(newBoxes: List<RectF>) {
